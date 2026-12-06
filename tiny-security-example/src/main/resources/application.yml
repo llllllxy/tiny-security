@@ -1,0 +1,27 @@
+server:
+  port: 8078
+
+spring:
+  application:
+    name: tiny-security-example
+
+tiny-security:
+  # 会话存储：single 为单机内存，示例不依赖 Redis / 数据库
+  store-type: single
+  # token 名称，同时也是请求头名称
+  token-name: token
+  # 会话有效期，单位秒
+  timeout: 1800
+  # 同一账号最多同时存在 2 个会话，第 3 次登录返回 409（便于演示并发登录限制）
+  max-concurrent-logins: 2
+  # 开启权限（角色）校验，需要提供 AuthorizationInfoGet 实现
+  authorization-enabled: true
+  # 权限校验方式：ANNOTATION（注解）或 URL（按请求路径匹配权限码），两者互斥
+  perm-check-mode: ANNOTATION
+  # 固定签名密钥，重启后会话不失效。长度建议 >= 32 字节，生产环境请替换为自己的随机值
+  token-secret: tiny-security-example-secret-key-32bytes!!
+  # 拦截所有路径
+  include-path: /**
+  # 放行登录接口（登录时还没有 token）
+  exclude-path:
+    - /auth/login

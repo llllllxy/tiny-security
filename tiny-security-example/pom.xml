@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>top.lxyccc</groupId>
+        <artifactId>tiny-security-parent3</artifactId>
+        <version>${revision}</version>
+    </parent>
+
+    <artifactId>tiny-security-example</artifactId>
+    <name>tiny-security-example</name>
+    <description>tiny-security 可运行示例工程（Spring Boot 3.x）</description>
+
+    <properties>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!--
+            示例模块只用于演示，不参与发布。父 pom 为发布配置了签名、javadoc、source、
+            覆盖率校验与中央仓库上传，这里逐项关掉；否则根目录 mvn verify / deploy 会因示例模块失败。
+        -->
+        <gpg.skip>true</gpg.skip>
+        <maven.gpg.skip>true</maven.gpg.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <jacoco.skip>true</jacoco.skip>
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
+    <dependencies>
+        <!--
+            被演示的框架本体。${revision} 跟随父 pom，保证示例永远编译当前源码；
+            复制到自己的项目时，把这里换成已发布的版本号（例如 1.5.1）即可。
+        -->
+        <dependency>
+            <groupId>top.lxyccc</groupId>
+            <artifactId>tiny-security-boot3-starter</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
+        <!-- starter 对 spring-boot-starter-web 是 provided，使用方需要自己引入 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+            以下是冒烟测试（-Psmoke）用到的可选依赖，全部为 test 作用域：
+            主程序仍保持"只依赖 starter + web"的最小形态，打出的 jar 里不会带上它们。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <version>8.3.0</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- 仅用于让普通测试上下文在没有配置 MySQL 时也能装配 DataSource -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>2.2.224</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <!--
+                父 pom 对所有模块开启了资源过滤。application.yml 里的占位符语义属于 Spring，
+                不希望被 Maven 解析，这里显式关闭。
+            -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+            </resource>
+        </resources>
+        <plugins>
+            <!--
+                冒烟测试会连真实的 Redis / MySQL，默认不跑：普通构建排除 @Tag("smoke")，
+                需要时用 -Psmoke 只跑冒烟测试。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+                <configuration>
+                    <excludedGroups>smoke</excludedGroups>
+                </configuration>
+            </plugin>
+            <!-- 父 pom 只通过 BOM 管理依赖版本，不管理插件版本，因此这里必须显式写版本 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <version>${springboot.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+                中央仓库发布插件由父 pom 以 extensions 方式引入，会注入到每个子模块。
+                maven.deploy.skip 只能拦住 maven-deploy-plugin，拦不住这个插件（实测仍会把示例打进 bundle），
+                必须用 skipPublishing 明确排除，否则示例 jar 会被上传到 Central。
+            -->
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            真实存储冒烟测试：需要本机可用的 Redis / MySQL，连接信息可用系统属性覆盖：
+              -Dsmoke.redis.host=127.0.0.1 -Dsmoke.redis.port=6379 -Dsmoke.redis.password=123654
+              -Dsmoke.mysql.host=127.0.0.1 -Dsmoke.mysql.port=3306 -Dsmoke.mysql.user=root -Dsmoke.mysql.password=123654
+        -->
+        <profile>
+            <id>smoke</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <groups>smoke</groups>
+                            <excludedGroups>none</excludedGroups>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

@@ -12,6 +12,7 @@
     <modules>
         <module>tiny-security-core</module>
         <module>tiny-security-boot-starter</module>
+        <module>tiny-security-example</module>
     </modules>
 
     <name>tiny-security-parent3</name>

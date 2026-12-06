@@ -13,6 +13,13 @@
 
 ### 🐛 缺陷修复
 
+- **修复错误分派被鉴权拦截，400 / 405 被改写成 401**：请求进入 `/error` 时（缺参数 400、
+  方法不支持 405、服务端异常 500），容器会以 `DispatcherType.ERROR` 转发到 `/error`，
+  而该路径同样在 `include-path` 内且没有 token，两个拦截器会把它拦成 401，
+  客户端只能看到「未登录或会话已失效」，看不出真正的失败原因。
+  现在 `AuthenticationInterceptor` / `AuthorizationInterceptor` 在
+  `request.getDispatcherType() == ERROR` 时直接放行（与 Spring Security 的处理一致），
+  原始状态码与响应体得以保留。
 - **修复只引入 starter、不引入 Redis/JDBC 时应用无法启动**：
   `AuthAutoConfiguration` 的方法签名直接引用了 `StringRedisTemplate` 与 `JdbcTemplate`，
   而这两个依赖在 starter 中是 `provided` 可选依赖。使用方只引入 `tiny-security-boot3-starter` 时，

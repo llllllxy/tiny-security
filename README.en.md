@@ -61,6 +61,11 @@ are typically implemented inside business scaffolds (e.g. RuoYi).
 
 ## 2.1 Spring Boot Integration
 
+> Want to see it running first? [`tiny-security-example`](tiny-security-example) is a runnable Spring Boot app
+> built on this starter. It ships two built-in accounts and covers login, logout, permission/role checks and
+> online-session management; start it with `java -jar`. See
+> [tiny-security-example/README.md](tiny-security-example/README.md).
+
 ### 2.1.1 Prerequisites
 - JDK 17+ (Spring Boot 3.x branch)
 - Spring Boot 2.x or 3.x project
@@ -387,5 +392,6 @@ If you prefer your own `@ControllerAdvice` to handle these exceptions first, set
 
 ## 2.3 Samples & Docs
 
+- Runnable example: [tiny-security-example](tiny-security-example) (login, permissions, online sessions)
 - Full usage: see [README.md](README.md) (Chinese)
 - Upgrade log: [CHANGELOG.md](CHANGELOG.md)
