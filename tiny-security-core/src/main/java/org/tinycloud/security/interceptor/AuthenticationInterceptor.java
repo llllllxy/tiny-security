@@ -1,5 +1,6 @@
 package org.tinycloud.security.interceptor;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpMethod;
@@ -43,6 +44,12 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
      */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        // 错误分派不再走鉴权：400（缺参数）、405（方法不支持）、500 等情况下容器会把请求
+        // 转发到 /error，那里同样带不到 token，会被这里拦成 401，把真正的失败原因盖掉——
+        // 客户端只能看到"未登录"，看不出是自己参数传错了。Spring Security 同样跳过 ERROR 分派。
+        if (request.getDispatcherType() == DispatcherType.ERROR) {
+            return true;
+        }
         if (!(handler instanceof HandlerMethod)) {
             return true;
         }

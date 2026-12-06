@@ -1,5 +1,6 @@
 package org.tinycloud.security.interceptor;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +31,23 @@ class AuthenticationInterceptorTest {
     @AfterEach
     void tearDown() {
         ThreadLocalSecurityContextRepository.clearContext();
+    }
+
+    @Test
+    void shouldSkipAuthenticationOnErrorDispatch() throws Exception {
+        // 400/405 等错误会被容器转发到 /error，那里没有 token。
+        // 若拦截器继续鉴权，会把原始错误码覆盖成 401，客户端看不到真正的失败原因。
+        AuthenticationInterceptor interceptor = buildInterceptor(
+                new FakeSessionRepository(), new ThreadLocalSecurityContextRepository());
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("GET");
+        request.setRequestURI("/error");
+        request.setDispatcherType(DispatcherType.ERROR);
+
+        boolean allowed = interceptor.preHandle(request, new MockHttpServletResponse(), handlerMethod("secured"));
+
+        assertTrue(allowed, "错误分派不应被鉴权拦截");
     }
 
     @Test
