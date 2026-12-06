@@ -14,17 +14,24 @@ import org.tinycloud.security.session.SingleSessionRepository;
 import java.util.HashMap;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 登录时对 {@code extraInfo} 大小的约束。
  *
  * <p><b>问题</b>：{@code extraInfo} 会被序列化进整个 {@code LoginSubject}，而 jdbc 仓储把它存进
- * {@code t_auth_storage.login_subject varchar(5000)}。此前没有任何长度校验 —— 用户塞入超大的
- * extraInfo 后，只有在**切到 jdbc 仓储**时才会失败，而且报错是一条不直观的 SQL 错误；
- * 在 single / caffeine / redis 下则会静默成功，等于把问题推迟到换存储时才爆。
+ * {@code t_auth_storage.login_subject}。此前没有任何长度校验 —— 用户塞入超大的 extraInfo 后，
+ * 只有在<b>切到 jdbc 仓储</b>时才会失败，而且报错是一条不直观的 SQL 错误；
+ * 在 single / caffeine / redis 下则会静默成功，等于把问题推迟到换存储时才爆。</p>
  *
- * <p><b>修复后</b>：登录时先做一次序列化长度检查，超限直接抛出指向 {@code extraInfo} 的明确错误。
+ * <p><b>为什么按字节算</b>：MySQL/PostgreSQL 的 {@code varchar(5000)} 是 5000 字符，
+ * 而 Oracle 的 {@code VARCHAR2(4000)} 上限是 4000 <b>字节</b>。按字符校验会让同一份数据
+ * 在 MySQL 上正常、切到 Oracle 就超长，所以统一按 UTF-8 字节、以最紧的 4000 为上限
+ * （中文约 1300 字）。</p>
  *
  * @author liuxingyu01
  */
@@ -69,7 +76,7 @@ class AuthProviderExtraInfoSizeTest {
     @Test
     void shouldRejectOversizedExtraInfo() {
         Map<String, Object> extraInfo = new HashMap<>();
-        // 单个值就远超 5000 字符上限
+        // 单个值就远超 4000 字节上限
         extraInfo.put("blob", repeat('x', 6000));
 
         TinySecurityException ex = assertThrows(TinySecurityException.class,
@@ -77,7 +84,33 @@ class AuthProviderExtraInfoSizeTest {
 
         String message = ex.getMessage();
         assertTrue(message.contains("extraInfo"), "报错应指向 extraInfo，实际：" + message);
-        assertTrue(message.contains("5000"), "报错应给出上限值，实际：" + message);
+        assertTrue(message.contains("4000"), "报错应给出上限值，实际：" + message);
+        assertTrue(message.contains("bytes"), "报错应说明单位是字节，实际：" + message);
+    }
+
+    /**
+     * 按字节而不是字符校验：1400 个汉字只有 1400 字符，但 UTF-8 下是 4200 字节，必须拒绝。
+     */
+    @Test
+    void shouldRejectByUtf8BytesNotCharacters() {
+        Map<String, Object> extraInfo = new HashMap<>();
+        extraInfo.put("nickname", repeat('中', 1400));
+
+        TinySecurityException ex = assertThrows(TinySecurityException.class,
+                () -> authProvider.login(10001L, extraInfo));
+
+        assertTrue(ex.getMessage().contains("bytes"), "报错应说明单位是字节，实际：" + ex.getMessage());
+    }
+
+    /**
+     * 同样按字节算：1100 个汉字约 3300 字节，在上限内，应当放行。
+     */
+    @Test
+    void shouldAcceptChineseWithinByteLimit() {
+        Map<String, Object> extraInfo = new HashMap<>();
+        extraInfo.put("nickname", repeat('中', 1100));
+
+        assertDoesNotThrow(() -> authProvider.login(10001L, extraInfo));
     }
 
     /**
@@ -99,8 +132,8 @@ class AuthProviderExtraInfoSizeTest {
     @Test
     void shouldAcceptExtraInfoJustUnderLimit() {
         Map<String, Object> extraInfo = new HashMap<>();
-        // 留出序列化开销（字段名、时间戳等约几百字符），取 4000 保证落在 5000 以内
-        extraInfo.put("blob", repeat('x', 4000));
+        // 留出序列化开销（字段名、时间戳、凭证等约 150 字节），3500 保证落在 4000 字节以内
+        extraInfo.put("blob", repeat('x', 3500));
 
         assertDoesNotThrow(() -> authProvider.login(10001L, extraInfo));
     }

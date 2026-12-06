@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.tinycloud.security.config.AuthProperties;
@@ -20,7 +21,11 @@ import org.tinycloud.security.session.*;
 import org.tinycloud.security.support.MissingSessionRepositoryFailureAnalyzer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * AuthAutoConfiguration 自动装配测试。
@@ -76,6 +81,44 @@ class AuthAutoConfigurationTest {
         assertThat(analysis).isNotNull();
         assertThat(analysis.getDescription()).contains("SessionRepository").contains("store-type=redis");
         assertThat(analysis.getAction()).contains("single");
+    }
+
+    @Test
+    void shouldExecuteInitSchemaScriptWhenEnabled() {
+        runner.withUserConfiguration(JdbcConfig.class)
+                .withPropertyValues(
+                        "tiny-security.store-type=jdbc",
+                        "tiny-security.jdbc-init-schema=true",
+                        // 显式指定脚本：不指定时框架会按数据库类型自动选择，而 mock 的 JdbcTemplate
+                        // 拿不到真实的产品名
+                        "tiny-security.jdbc-init-schema-script=classpath:sql/t_auth_storage.sql")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(SessionRepository.class);
+                    JdbcTemplate jdbcTemplate = context.getBean(JdbcTemplate.class);
+                    verify(jdbcTemplate, atLeastOnce()).execute(any(ConnectionCallback.class));
+                });
+    }
+
+    @Test
+    void shouldNotExecuteInitSchemaScriptByDefault() {
+        runner.withUserConfiguration(JdbcConfig.class)
+                .withPropertyValues("tiny-security.store-type=jdbc")
+                .run(context -> {
+                    JdbcTemplate jdbcTemplate = context.getBean(JdbcTemplate.class);
+                    verify(jdbcTemplate, never()).execute(any(ConnectionCallback.class));
+                });
+    }
+
+    @Test
+    void shouldBindInitSchemaProperties() {
+        runner.withPropertyValues(
+                        "tiny-security.jdbc-init-schema=true",
+                        "tiny-security.jdbc-init-schema-script=classpath:my.sql")
+                .run(context -> {
+                    AuthProperties properties = context.getBean(AuthProperties.class);
+                    assertThat(properties.getJdbcInitSchema()).isTrue();
+                    assertThat(properties.getJdbcInitSchemaScript()).isEqualTo("classpath:my.sql");
+                });
     }
 
     @Test

@@ -31,6 +31,26 @@ public class AuthProperties {
 
     private String tableName = "t_auth_storage";
 
+    /**
+     * 是否在启动时自动执行建表脚本（仅 {@code store-type=jdbc} 时生效），默认 false。
+     *
+     * <p>幂等：执行前先用 JDBC 元数据判断表是否存在，已存在则跳过，
+     * 因此脚本里的 {@code DROP TABLE IF EXISTS} 不会在重启时清空会话。</p>
+     */
+    private Boolean jdbcInitSchema = false;
+
+    /**
+     * 自动建表使用的脚本位置，默认留空表示按数据库类型自动选择内置脚本：
+     * MySQL/MariaDB → {@code classpath:sql/t_auth_storage.sql}、
+     * PostgreSQL → {@code classpath:sql/postgresql/t_auth_storage.sql}、
+     * Oracle → {@code classpath:sql/oracle/t_auth_storage.sql}。
+     *
+     * <p>显式配置时支持 Spring 的 Resource 前缀（{@code classpath:}、{@code file:}、{@code http:}）。
+     * 自定义了 {@link #tableName} 时，需要指向一个包含该表定义的脚本——
+     * 内置脚本只创建 {@code t_auth_storage}，表名不一致时启动会打印 WARN。</p>
+     */
+    private String jdbcInitSchemaScript = "";
+
     private Boolean authorizationEnabled = false;
 
     private PermissionMode permCheckMode;
@@ -131,6 +151,22 @@ public class AuthProperties {
 
     public void setTableName(String tableName) {
         this.tableName = tableName;
+    }
+
+    public Boolean getJdbcInitSchema() {
+        return jdbcInitSchema;
+    }
+
+    public void setJdbcInitSchema(Boolean jdbcInitSchema) {
+        this.jdbcInitSchema = jdbcInitSchema;
+    }
+
+    public String getJdbcInitSchemaScript() {
+        return jdbcInitSchemaScript;
+    }
+
+    public void setJdbcInitSchemaScript(String jdbcInitSchemaScript) {
+        this.jdbcInitSchemaScript = jdbcInitSchemaScript;
     }
 
     public Boolean getAuthorizationEnabled() {
