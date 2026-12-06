@@ -17,7 +17,7 @@
 
 ```bash
 mvn clean package -DskipTests
-java -jar tiny-security-example/target/tiny-security-example-1.5.1.jar
+java -jar tiny-security-example/target/tiny-security-example-1.5.2.jar
 ```
 
 > jar 名里的版本号与根 `pom.xml` 的 `revision` 一致，升级版本后请替换。
@@ -251,7 +251,7 @@ Redis / JDBC / MySQL 驱动都是 `test` 作用域，打出来的 jar 里不会�
 
 ## 8、复制到自己项目时
 
-1. 把 `pom.xml` 里 `tiny-security-boot3-starter` 的版本从 `${revision}` 改成已发布版本（例如 `1.5.1`）。
+1. 把 `pom.xml` 里 `tiny-security-boot3-starter` 的版本从 `${revision}` 改成已发布版本（例如 `1.5.2`）。
 2. 保留 `spring-boot-starter-web`：starter 对它是 `provided`，使用方需要自己引入。
 3. 把 `MockUserRepository` 换成自己的用户查询，把 `AuthorizationInfoGetImpl` 换成自己的权限查询。
 4. 按需选择会话存储：单机 `single`、本地缓存 `caffeine`、Redis `redis`、数据库 `jdbc`。
