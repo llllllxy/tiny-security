@@ -1,7 +1,10 @@
 package org.tinycloud.security;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.diagnostics.FailureAnalysis;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,8 +14,10 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.tinycloud.security.config.AuthProperties;
 import org.tinycloud.security.context.SecurityContextRepository;
 import org.tinycloud.security.event.SecurityEventPublisher;
+import org.tinycloud.security.exception.MissingSessionRepositoryException;
 import org.tinycloud.security.provider.AuthProvider;
 import org.tinycloud.security.session.*;
+import org.tinycloud.security.support.MissingSessionRepositoryFailureAnalyzer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -37,9 +42,44 @@ class AuthAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(AuthAutoConfiguration.class))
             .withPropertyValues("tiny-security.banner=false");
 
+    /**
+     * 回归用例：使用方只引入 starter、不引入 spring-boot-starter-data-redis / jdbc 时，
+     * 配置类必须仍能正常内省并启动（1.5.1 及之前会抛 NoClassDefFoundError）。
+     */
     @Test
-    void shouldAssembleSingleRepositoryByDefault() {
-        runner.run(context -> {
+    void shouldStartWithoutOptionalStoreClasses() {
+        runner.withClassLoader(new FilteredClassLoader(StringRedisTemplate.class, JdbcTemplate.class))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(SingleSessionRepository.class);
+                });
+    }
+
+    @Test
+    void shouldFailWithClearExceptionWhenStoreTypeHasNoDependency() {
+        // 配了 redis 但没有 StringRedisTemplate（等价于没引入 spring-boot-starter-data-redis）
+        runner.withPropertyValues("tiny-security.store-type=redis")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .hasRootCauseInstanceOf(MissingSessionRepositoryException.class);
+                });
+    }
+
+    @Test
+    void shouldAnalyzeMissingSessionRepository() {
+        MissingSessionRepositoryException cause = new MissingSessionRepositoryException(
+                "未找到会话存储实现（SessionRepository），当前 tiny-security.store-type=redis。");
+        FailureAnalysis analysis = new MissingSessionRepositoryFailureAnalyzer()
+                .analyze(new BeanCreationException("authProvider", cause));
+
+        assertThat(analysis).isNotNull();
+        assertThat(analysis.getDescription()).contains("SessionRepository").contains("store-type=redis");
+        assertThat(analysis.getAction()).contains("single");
+    }
+
+    @Test
+    void shouldAssembleSingleRepositoryByDefault() {        runner.run(context -> {
             assertThat(context).hasSingleBean(SessionRepository.class);
             assertThat(context).hasSingleBean(SingleSessionRepository.class);
             assertThat(context).hasSingleBean(AuthProvider.class);

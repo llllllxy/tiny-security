@@ -4,15 +4,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Import;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -22,10 +20,13 @@ import org.tinycloud.security.authentication.DefaultAuthenticationManager;
 import org.tinycloud.security.authorization.AuthorizationManager;
 import org.tinycloud.security.authorization.DefaultAuthorizationManager;
 import org.tinycloud.security.config.AuthProperties;
+import org.tinycloud.security.config.JdbcStoreConfiguration;
+import org.tinycloud.security.config.RedisStoreConfiguration;
 import org.tinycloud.security.context.SecurityContextRepository;
 import org.tinycloud.security.context.ThreadLocalSecurityContextRepository;
 import org.tinycloud.security.event.SecurityEventPublisher;
 import org.tinycloud.security.event.SpringSecurityEventPublisher;
+import org.tinycloud.security.exception.MissingSessionRepositoryException;
 import org.tinycloud.security.interceptor.AuthenticationInterceptor;
 import org.tinycloud.security.interceptor.AuthorizationInterceptor;
 import org.tinycloud.security.interfaces.AuthorizationInfoGet;
@@ -47,6 +48,9 @@ import org.tinycloud.security.util.VersionUtil;
 @ConditionalOnClass({HandlerInterceptor.class, WebMvcConfigurer.class})
 @Configuration
 @EnableConfigurationProperties(AuthProperties.class)
+// 可选存储的配置必须独立成类：StringRedisTemplate / JdbcTemplate 是 provided 依赖，
+// 类引用留在本类里会导致未引入它们的使用方启动时 NoClassDefFoundError。
+@Import({RedisStoreConfiguration.class, JdbcStoreConfiguration.class})
 public class AuthAutoConfiguration implements WebMvcConfigurer {
     final static Logger logger = LoggerFactory.getLogger(AuthAutoConfiguration.class);
 
@@ -100,44 +104,6 @@ public class AuthAutoConfiguration implements WebMvcConfigurer {
     }
 
     /**
-     * 注册 Redis 会话仓储。
-     *
-     * @param stringRedisTemplate Redis 模板
-     * @return 会话仓储
-     */
-    @ConditionalOnProperty(name = "tiny-security.store-type", havingValue = "redis")
-    @ConditionalOnClass(StringRedisTemplate.class)
-    @ConditionalOnBean(StringRedisTemplate.class)
-    @ConditionalOnMissingBean(SessionRepository.class)
-    @Bean
-    public SessionRepository redisSessionRepository(@Autowired StringRedisTemplate stringRedisTemplate) {
-        if (stringRedisTemplate == null) {
-            throw new IllegalStateException("AuthAutoConfiguration: Bean StringRedisTemplate is null!");
-        }
-        logger.info("RedisSessionRepository is running!");
-        return new RedisSessionRepository(stringRedisTemplate);
-    }
-
-    /**
-     * 注册 JDBC 会话仓储。
-     *
-     * @param jdbcTemplate JDBC 模板
-     * @return 会话仓储
-     */
-    @ConditionalOnProperty(name = "tiny-security.store-type", havingValue = "jdbc")
-    @ConditionalOnClass(JdbcTemplate.class)
-    @ConditionalOnBean(JdbcTemplate.class)
-    @ConditionalOnMissingBean(SessionRepository.class)
-    @Bean
-    public SessionRepository jdbcSessionRepository(@Autowired JdbcTemplate jdbcTemplate) {
-        if (jdbcTemplate == null) {
-            throw new IllegalStateException("AuthAutoConfiguration: Bean JdbcTemplate is null!");
-        }
-        logger.info("JdbcSessionRepository is running!");
-        return new JdbcSessionRepository(jdbcTemplate, authProperties.getTableName());
-    }
-
-    /**
      * 注册单机内存会话仓储。
      *
      * @return 会话仓储
@@ -177,7 +143,12 @@ public class AuthAutoConfiguration implements WebMvcConfigurer {
      * <p>启动横幅与版本日志也在这里输出：1.5.0 之前它们挂在已被删除的门面 Bean 上，
      * 而本 Bean 是框架启动时必然创建的那一个。
      *
-     * @param sessionRepository         会话仓储
+     * <p>会话仓储用 {@link ObjectProvider} 取，而不是直接声明参数：仓储本身是核心类型，
+     * 但"配置了 store-type 却没引入对应依赖"时会一个都装配不出来。直接声明参数的话，
+     * Spring 只会抛出 {@code No qualifying bean of type SessionRepository}，
+     * 使用方看不出是缺了哪个依赖；这里改成立即给出可操作的提示。
+     *
+     * @param sessionRepositoryProvider 会话仓储提供器
      * @param securityEventPublisher    安全事件发布器
      * @param securityContextRepository 安全上下文仓储
      * @param authorizationInfoGet      角色权限数据提供者，未提供时为 null
@@ -185,10 +156,14 @@ public class AuthAutoConfiguration implements WebMvcConfigurer {
      */
     @Bean
     @ConditionalOnMissingBean(AuthProvider.class)
-    public AuthProvider authProvider(SessionRepository sessionRepository,
+    public AuthProvider authProvider(ObjectProvider<SessionRepository> sessionRepositoryProvider,
                                      SecurityEventPublisher securityEventPublisher,
                                      SecurityContextRepository securityContextRepository,
                                      @Autowired(required = false) AuthorizationInfoGet authorizationInfoGet) {
+        SessionRepository sessionRepository = sessionRepositoryProvider.getIfAvailable();
+        if (sessionRepository == null) {
+            throw new MissingSessionRepositoryException(buildMissingSessionRepositoryMessage());
+        }
         AuthProvider authProvider = new AuthProvider(sessionRepository, authProperties, securityEventPublisher,
                 securityContextRepository, authorizationInfoGet);
         if (authProperties.getBanner()) {
@@ -271,6 +246,24 @@ public class AuthAutoConfiguration implements WebMvcConfigurer {
         // 优先级可配：默认 HIGHEST_PRECEDENCE；业务侧可通过 exception-resolver-order 调低使 @ControllerAdvice 优先
         Integer order = authProperties.getExceptionResolverOrder();
         return new TinySecurityHandlerExceptionResolver(exceptionTranslator, order == null ? org.springframework.core.Ordered.HIGHEST_PRECEDENCE : order);
+    }
+
+    /**
+     * 一个会话仓储都没有时的错误提示。
+     *
+     * <p>最常见的原因是配了 {@code store-type=redis/jdbc/caffeine} 但没引入对应依赖，
+     * 或 store-type 拼错。提示里直接列出可选值和每个值需要的依赖。</p>
+     *
+     * @return 错误信息
+     */
+    private String buildMissingSessionRepositoryMessage() {
+        return "未找到会话存储实现（SessionRepository），当前 tiny-security.store-type="
+                + authProperties.getStoreType() + "。"
+                + "可选值及所需依赖：single（默认，无需额外依赖）、"
+                + "caffeine（com.github.ben-manes.caffeine:caffeine）、"
+                + "redis（spring-boot-starter-data-redis）、"
+                + "jdbc（spring-boot-starter-jdbc）。"
+                + "请检查 store-type 是否拼写正确，以及是否引入了对应依赖。";
     }
 
     /**
