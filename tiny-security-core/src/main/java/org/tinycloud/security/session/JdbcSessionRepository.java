@@ -126,8 +126,8 @@ public class JdbcSessionRepository implements SessionRepository, DisposableBean 
             String sql = "SELECT login_subject FROM " + tableName + " WHERE credentials = ? AND credentials_expire_time > ?";
             List<Map<String, Object>> resultList = this.jdbcTemplate.queryForList(sql, credentials, System.currentTimeMillis());
             if (!resultList.isEmpty()) {
-                String content = resultList.get(0).get("login_subject").toString();
-                return JsonUtil.readValue(content, LoginSubject.class);
+                Object value = resultList.get(0).get("login_subject");
+                return value == null ? null : JsonUtil.readValue(value.toString(), LoginSubject.class);
             }
             return null;
         } catch (Exception e) {

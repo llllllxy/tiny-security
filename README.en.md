@@ -5,7 +5,7 @@
 		<img src="https://img.shields.io/badge/license-Apache%202-green.svg" />
 	</a>
 	<a target="_blank" href="https://www.oracle.com/technetwork/java/javase/downloads/index.html">
-		<img src="https://img.shields.io/badge/JDK-17+-blue.svg" />
+		<img src="https://img.shields.io/badge/JDK-8%2B-blue.svg" />
 	</a>
     <a href="https://github.com/llllllxy/tiny-security/stargazers">
        <img src="https://img.shields.io/github/stars/llllllxy/tiny-security?style=flat-square&logo=GitHub">
@@ -61,8 +61,13 @@ are typically implemented inside business scaffolds (e.g. RuoYi).
 
 ## 2.1 Spring Boot Integration
 
+> Want to see it running first? [`tiny-security-example`](tiny-security-example) is a runnable Spring Boot app
+> built on this starter. It ships two built-in accounts and covers login, logout, permission/role checks and
+> online-session management; start it with `java -jar`. See
+> [tiny-security-example/README.md](tiny-security-example/README.md).
+
 ### 2.1.1 Prerequisites
-- JDK 17+ (Spring Boot 3.x branch)
+- JDK 8+ (Spring Boot 2.x branch)
 - Spring Boot 2.x or 3.x project
 
 ### 2.1.2 Add Dependency
@@ -74,7 +79,7 @@ Pick the starter matching your Spring Boot version:
 <dependency>
     <groupId>top.lxyccc</groupId>
     <artifactId>tiny-security-boot-starter</artifactId>
-    <version>1.5.1</version>
+    <version>1.5.2</version>
 </dependency>
 ```
 
@@ -83,7 +88,7 @@ Pick the starter matching your Spring Boot version:
 <dependency>
     <groupId>top.lxyccc</groupId>
     <artifactId>tiny-security-boot3-starter</artifactId>
-    <version>1.5.1</version>
+    <version>1.5.2</version>
 </dependency>
 ```
 
@@ -326,5 +331,6 @@ If you prefer your own `@ControllerAdvice` to handle these exceptions first, set
 
 ## 2.3 Samples & Docs
 
+- Runnable example: [tiny-security-example](tiny-security-example) (login, permissions, online sessions)
 - Full usage: see [README.md](README.md) (Chinese)
 - Upgrade log: [CHANGELOG.md](CHANGELOG.md)

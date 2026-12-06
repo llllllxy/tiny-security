@@ -1,5 +1,6 @@
 package org.tinycloud.security.interceptor;
 
+import javax.servlet.DispatcherType;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpMethod;
@@ -61,6 +62,11 @@ public class AuthorizationInterceptor implements HandlerInterceptor {
      */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        // 与认证拦截器一致：错误分派（400/405/500 转发到 /error）不再走鉴权，
+        // 否则原始错误码会被覆盖成 401
+        if (request.getDispatcherType() == DispatcherType.ERROR) {
+            return true;
+        }
         if (!(handler instanceof HandlerMethod)) {
             return true;
         }

@@ -1,5 +1,6 @@
 package org.tinycloud.security.interceptor;
 
+import javax.servlet.DispatcherType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -34,6 +35,22 @@ class AuthorizationInterceptorTest {
     @AfterEach
     void tearDown() {
         ThreadLocalSecurityContextRepository.clearContext();
+    }
+
+    @Test
+    void shouldSkipAuthorizationOnErrorDispatch() throws Exception {
+        // 与认证拦截器一致：错误分派不再校验权限，避免把 400/405 覆盖成 401/403
+        AuthorizationInterceptor interceptor = buildInterceptor(
+                PermissionMode.ANNOTATION, emptyAuthorizationInfo(), new CapturingSecurityEventPublisher());
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setMethod("GET");
+        request.setRequestURI("/error");
+        request.setDispatcherType(DispatcherType.ERROR);
+
+        boolean allowed = interceptor.preHandle(request, new MockHttpServletResponse(), handlerMethod("secured"));
+
+        assertTrue(allowed, "错误分派不应被授权拦截");
     }
 
     @Test

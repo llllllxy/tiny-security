@@ -12,6 +12,7 @@
     <modules>
         <module>tiny-security-core</module>
         <module>tiny-security-boot-starter</module>
+        <module>tiny-security-example</module>
     </modules>
 
     <name>tiny-security-parent</name>
@@ -33,7 +34,7 @@
 
     <properties>
         <!-- 项目版本 -->
-        <revision>1.5.1</revision>
+        <revision>1.5.2</revision>
         <!-- 编译配置 -->
         <maven.compiler.source>8</maven.compiler.source>
         <maven.compiler.target>8</maven.compiler.target>

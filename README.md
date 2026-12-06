@@ -6,7 +6,7 @@
 		<img src="https://img.shields.io/badge/license-Apache%202-green.svg" />
 	</a>
 	<a target="_blank" href="https://www.oracle.com/technetwork/java/javase/downloads/index.html">
-		<img src="https://img.shields.io/badge/JDK-17%2B-blue.svg" />
+		<img src="https://img.shields.io/badge/JDK-8%2B-blue.svg" />
 	</a>
     <a href="https://github.com/llllllxy/tiny-security/stargazers">
        <img src="https://img.shields.io/github/stars/llllllxy/tiny-security?style=flat-square&logo=GitHub">
@@ -44,6 +44,10 @@ tiny-security 是一款基于 SpringBoot 开发的轻量级 Java Web 权限认�
 
 ## 2.1、SpringBoot集成
 
+> 想先跑起来看效果？仓库里的 [`tiny-security-example`](tiny-security-example) 是一个可直接启动的完整示例工程，
+> 引入本 starter，内置两个账号，覆盖登录、注销、权限与角色校验、在线用户管理，`java -jar` 即可启动。
+> 详见 [tiny-security-example/README.md](tiny-security-example/README.md)。
+
 ### 2.1.1 环境准备
 - JDK 8 及以上版本
 - SpringBoot 2.x 或 3.x 项目
@@ -56,7 +60,7 @@ tiny-security 是一款基于 SpringBoot 开发的轻量级 Java Web 权限认�
 <dependency>
     <groupId>top.lxyccc</groupId>
     <artifactId>tiny-security-boot-starter</artifactId>
-    <version>1.5.1</version>
+    <version>1.5.2</version>
 </dependency>
 ```
 
@@ -65,7 +69,7 @@ tiny-security 是一款基于 SpringBoot 开发的轻量级 Java Web 权限认�
 <dependency>
     <groupId>top.lxyccc</groupId>
     <artifactId>tiny-security-boot3-starter</artifactId>
-    <version>1.5.1</version>
+    <version>1.5.2</version>
 </dependency>
 ```
 
@@ -90,10 +94,21 @@ tiny-security:
    # 最大登录并发数，默认不限制
    max-concurrent-logins: 2
    # 当配置为jdbc时，存储会话信息的表名字，默认为t_auth_storage
-   # 建表脚本随 starter 一起发布，位于 tiny-security-boot-starter 的 resources/sql/t_auth_storage.sql
-   # 使用 jdbc 存储时请先执行该脚本建表（脚本内含 credentials 唯一约束，用于凭证碰撞检测）
-   # 注意：login_subject 列为 varchar(5000)，因此 extraInfo 序列化后不可超过该长度，否则登录会失败
+   # 建表脚本随 starter 一起发布，位于 resources/sql/ 下，按数据库分目录：
+   #   MySQL/MariaDB -> sql/t_auth_storage.sql
+   #   PostgreSQL    -> sql/postgresql/t_auth_storage.sql
+   #   Oracle        -> sql/oracle/t_auth_storage.sql
+   # 使用 jdbc 存储时请先执行对应脚本建表（脚本内含 credentials 唯一约束，用于凭证碰撞检测）
+   # 注意：login_subject 列 MySQL/PostgreSQL 为 varchar(5000)（字符数）、Oracle 为 VARCHAR2(4000)（字节数）
+   # 框架统一按 UTF-8 字节校验，上限 4000 字节（中文约 1300 字），超限会在登录时直接报错
    table-name: t_auth_storage
+   # 是否在启动时自动执行建表脚本（仅 store-type=jdbc 时生效），默认 false
+   # 幂等：表已存在时直接跳过，不会执行脚本里的 DROP，已有会话不受影响
+   jdbc-init-schema: false
+   # 自动建表使用的脚本位置，留空表示按数据库类型自动选择内置脚本
+   # （MySQL/MariaDB、PostgreSQL、Oracle；其它数据库请显式指定，或关闭本功能手工建表）
+   # 显式配置时支持 classpath: / file: / http: 前缀；自定义了 table-name 时请指向包含该表的脚本
+   jdbc-init-schema-script:
    # 是否开启权限(角色)校验，默认false不开启，开启后需要实现AuthorizationInfoGet接口
    authorization-enabled: true
    # 是否启用框架默认异常翻译器（自动将框架异常转换为JSON响应），默认true
@@ -128,13 +143,24 @@ tiny-security:
 ```
 
 ### 2.1.4 会话存储配置
-- 当`store-type`配置为`jdbc`时，需要配置数据库连接信息，并导入框架提供的sql脚本到数据库中（目前仅提供了MySQL版本）
+- 当`store-type`配置为`jdbc`时，需要配置数据库连接信息，并导入框架提供的sql脚本到数据库中；
+  也可以开启 `jdbc-init-schema: true`，让框架在启动时自动建表——表已存在时自动跳过（幂等），可放心常开
+
+  目前内置三个方言的建表脚本（`resources/sql/` 下）：
+
+  | 数据库 | 脚本 | 说明 |
+  |---|---|---|
+  | MySQL / MariaDB | `sql/t_auth_storage.sql` | 自增 `AUTO_INCREMENT`，`login_subject` 为 `varchar(5000)` |
+  | PostgreSQL | `sql/postgresql/t_auth_storage.sql` | 自增 `BIGSERIAL`，表名请用小写（PostgreSQL 会折叠未加引号的标识符） |
+  | Oracle | `sql/oracle/t_auth_storage.sql` | 要求 12c+（IDENTITY 列），`login_subject` 为 `VARCHAR2(4000)`；脚本不含 `DROP`，重复执行会报 ORA-00955 |
+
+  其它数据库（含 H2）请自行建表，或用 `jdbc-init-schema-script` 指定脚本。
 - 当`store-type`配置为`redis`时，需要配置redis连接信息
 
 
 1. **使用jdbc做会话存储容器**
 
->  依赖于`jdbcTemplate`，须导入依赖 `spring-boot-starter-jdbc`，在yml里进行数据库连接的相应配置并导入框架提供的sql脚本（目前仅提供了MySQL版本）
+>  依赖于`jdbcTemplate`，须导入依赖 `spring-boot-starter-jdbc`，在yml里进行数据库连接的相应配置并导入框架提供的sql脚本（内置 MySQL / PostgreSQL / Oracle 三个方言）
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
