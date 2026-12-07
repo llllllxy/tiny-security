@@ -37,7 +37,7 @@ class JdbcSessionRepositoryTest {
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
                     credentials VARCHAR(256) NOT NULL,
                     login_id VARCHAR(64) NOT NULL,
-                    login_subject VARCHAR(5000) NOT NULL,
+                    login_subject VARCHAR(2000) NOT NULL,
                     credentials_expire_time BIGINT NOT NULL,
                     CONSTRAINT t_auth_storage_unique_credentials UNIQUE (credentials)
                 )

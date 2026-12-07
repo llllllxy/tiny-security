@@ -98,8 +98,9 @@ tiny-security:
    #   PostgreSQL    -> sql/postgresql/t_auth_storage.sql
    #   Oracle        -> sql/oracle/t_auth_storage.sql
    # 使用 jdbc 存储时请先执行对应脚本建表（脚本内含 credentials 唯一约束，用于凭证碰撞检测）
-   # 注意：login_subject 列 MySQL/PostgreSQL 为 varchar(5000)（字符数）、Oracle 为 VARCHAR2(4000)（字节数）
-   # 框架统一按 UTF-8 字节校验，上限 4000 字节（中文约 1300 字），超限会在登录时直接报错
+   # 注意：三种方言的 login_subject 列统一为 2000 字符口径：
+   #   MySQL/PostgreSQL 为 varchar(2000)，Oracle 为 NVARCHAR2(2000)
+   # 框架按字符数校验（String.length()），上限 2000 字符（中文同样按 2000 算），超限在登录时直接报错
    table-name: t_auth_storage
    # 是否在启动时自动执行建表脚本（仅 store-type=jdbc 时生效），默认 false
    # 幂等：表已存在时直接跳过，不会执行脚本里的 DROP，已有会话不受影响
@@ -149,9 +150,9 @@ tiny-security:
 
   | 数据库 | 脚本 | 说明 |
   |---|---|---|
-  | MySQL / MariaDB | `sql/t_auth_storage.sql` | 自增 `AUTO_INCREMENT`，`login_subject` 为 `varchar(5000)` |
-  | PostgreSQL | `sql/postgresql/t_auth_storage.sql` | 自增 `BIGSERIAL`，表名请用小写（PostgreSQL 会折叠未加引号的标识符） |
-  | Oracle | `sql/oracle/t_auth_storage.sql` | 要求 12c+（IDENTITY 列），`login_subject` 为 `VARCHAR2(4000)`；脚本不含 `DROP`，重复执行会报 ORA-00955 |
+  | MySQL / MariaDB | `sql/t_auth_storage.sql` | 自增 `AUTO_INCREMENT`，`login_subject` 为 `varchar(2000)` |
+  | PostgreSQL | `sql/postgresql/t_auth_storage.sql` | 自增 `BIGSERIAL`，`login_subject` 为 `varchar(2000)`，表名请用小写（PostgreSQL 会折叠未加引号的标识符） |
+  | Oracle | `sql/oracle/t_auth_storage.sql` | 要求 12c+（IDENTITY 列），`login_subject` 为 `NVARCHAR2(2000)`（字符语义，与另两种库一致）；脚本不含 `DROP`，重复执行会报 ORA-00955 |
 
   其它数据库（含 H2）请自行建表，或用 `jdbc-init-schema-script` 指定脚本。
 - 当`store-type`配置为`redis`时，需要配置redis连接信息

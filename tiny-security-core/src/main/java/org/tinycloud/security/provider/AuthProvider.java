@@ -52,18 +52,23 @@ public class AuthProvider extends TinySecurityFacade {
     private static final Logger log = LoggerFactory.getLogger(AuthProvider.class);
 
     /**
-     * 会话主体序列化后的最大字节数（UTF-8）。
+     * 会话主体序列化后的最大字符数。
      *
-     * <p>按<b>字节</b>而不是字符计算，取三种 jdbc 方言里最紧的那个：
-     * MySQL / PostgreSQL 的 {@code varchar(5000)} 是 5000 字符，而 Oracle 的
-     * {@code VARCHAR2(4000)} 上限就是 4000 <b>字节</b>（UTF-8 下一个汉字约 3 字节，
-     * 约合 1300 个汉字）。统一按 4000 字节校验，才能保证同一份 extraInfo 在三种库上都能存下，
-     * 而不是在 MySQL 上跑得好好的、切到 Oracle 才炸。</p>
+     * <p>三种 jdbc 方言的建表脚本统一为 <b>2000 字符</b>口径：
+     * MySQL / PostgreSQL 是 {@code varchar(2000)}，Oracle 是 {@code NVARCHAR2(2000)}。
+     * 校验用 Java {@link String#length()}（UTF-16 code unit 数），
+     * 与 Oracle 默认国家字符集 AL16UTF16 下 NVARCHAR2 的计数口径天然一致；
+     * MySQL / PostgreSQL 按字符计数，对 BMP 内字符（含中文）结果相同。
+     *
+     * <p><b>极端边界</b>：emoji 等辅助平面字符在 Java / AL16UTF16 下占 2 个 code unit，
+     * 在 MySQL utf8mb4 / PostgreSQL 下算 1 个字符 —— 此时本校验以 Oracle 的口径为准（更紧），
+     * 即 2000 个 emoji 会在 1000 个时被拦下。这是三库统一时可接受的最紧口径，
+     * 避免"MySQL 存得下、切 Oracle 才炸"。
      *
      * <p>只有 jdbc 仓储受此限制，但校验统一放在登录入口做：否则用户要等到切到 jdbc 才发现超长，
      * 而且体现为一条不直观的 SQL 插入失败。</p>
      */
-    private static final int MAX_LOGIN_SUBJECT_BYTES = 4000;
+    private static final int MAX_LOGIN_SUBJECT_CHARS = 2000;
 
     /**
      * 会话仓储：token 只是凭证的签名信封，真正的登录主体与有效期存在这里
@@ -93,9 +98,9 @@ public class AuthProvider extends TinySecurityFacade {
      * <p>该重载保持 1.5.0 之前的行为不变，适用于手工 {@code new} 的场景；此时
      * {@code getRoleSet / getPermissionSet} 只读取上下文中已有的数据，不做按需懒加载。
      *
-     * @param sessionRepository       会话仓储
-     * @param properties              配置属性
-     * @param securityEventPublisher  安全事件发布器
+     * @param sessionRepository      会话仓储
+     * @param properties             配置属性
+     * @param securityEventPublisher 安全事件发布器
      */
     public AuthProvider(SessionRepository sessionRepository,
                         AuthProperties properties,
@@ -297,34 +302,20 @@ public class AuthProvider extends TinySecurityFacade {
         subject.setLoginTime(currentTime);
         subject.setLoginExpireTime(currentTime + timeout * 1000L);
 
-        // extraInfo 会被序列化进整个会话主体，与其它字段共享 login_subject 的长度上限。
-        // 检查放在 save 之前：让用户在登录时就看到明确原因，而不是等 jdbc 仓储插入时
-        // 得到一条不直观的 SQL 错误（或其它仓储静默存下超长内容、切库后才炸）
-        this.checkLoginSubjectLength(subject, extraInfo);
+        int subjectLength = JsonUtil.writeValueAsString(subject).length();
+        if (subjectLength > MAX_LOGIN_SUBJECT_CHARS) {
+            throw new TinySecurityException("The extraInfo is too large: the serialized login subject is "
+                    + subjectLength + " characters, which exceeds the limit of " + MAX_LOGIN_SUBJECT_CHARS
+                    + " characters (all three SQL dialects use a 2000-character column: "
+                    + "varchar(2000) on MySQL/PostgreSQL, NVARCHAR2(2000) on Oracle). "
+                    + "Please reduce the size of extraInfo.");
+        }
 
         boolean success = this.sessionRepository.save(subject, timeout, this.resolveMaxConcurrentLogins());
         if (!success) {
             throw new TinySecurityException("Failed to create auth. Please retry!");
         }
         return AuthConsts.TOKEN_PREFIX + TokenSignUtil.sign(this.tokenSecret, credentials);
-    }
-
-    /**
-     * 校验会话主体序列化后的字节数不超过存储上限。
-     *
-     * @param subject   待保存的登录主体
-     * @param extraInfo 扩展信息（仅用于报错提示定位）
-     * @throws TinySecurityException 超长时抛出，消息中给出实际字节数与上限
-     */
-    private void checkLoginSubjectLength(LoginSubject subject, Map<String, Object> extraInfo) {
-        int bytes = JsonUtil.writeValueAsString(subject).getBytes(StandardCharsets.UTF_8).length;
-        if (bytes > MAX_LOGIN_SUBJECT_BYTES) {
-            throw new TinySecurityException("The extraInfo is too large: the serialized login subject is "
-                    + bytes + " bytes (UTF-8), which exceeds the limit of " + MAX_LOGIN_SUBJECT_BYTES
-                    + " bytes. The limit follows Oracle's VARCHAR2(4000) (MySQL/PostgreSQL use varchar(5000) "
-                    + "characters, which is looser); Chinese characters take about 3 bytes each, so roughly "
-                    + "1300 Chinese characters. Please reduce the size of extraInfo.");
-        }
     }
 
     /**
