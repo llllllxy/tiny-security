@@ -158,11 +158,18 @@ public class RedisSessionRepository implements SessionRepository {
     public LoginSubject getSubject(String credentials) {
         Assert.hasText(credentials, "The credentials cannot be empty!");
         try {
-            if (!this.hasValidSubject(credentials)) {
+            // 只读取一次：此前先 hasValidSubject（GET + 反序列化）再 GET + 反序列化，
+            // 有效会话路径上每个请求白白多一次 Redis 往返和一次 JSON 解析。
+            String content = this.redisTemplate.opsForValue().get(AuthConsts.AUTH_CREDENTIALS_KEY + credentials);
+            if (content == null) {
                 return null;
             }
-            String content = this.redisTemplate.opsForValue().get(AuthConsts.AUTH_CREDENTIALS_KEY + credentials);
-            return content == null ? null : JsonUtil.readValue(content, LoginSubject.class);
+            LoginSubject subject = JsonUtil.readValue(content, LoginSubject.class);
+            if (subject == null || subject.getLoginExpireTime() == null
+                    || subject.getLoginExpireTime() <= System.currentTimeMillis()) {
+                return null;
+            }
+            return subject;
         } catch (Exception e) {
             log.error("RedisSessionRepository getSubject failed, Exception：", e);
             return null;

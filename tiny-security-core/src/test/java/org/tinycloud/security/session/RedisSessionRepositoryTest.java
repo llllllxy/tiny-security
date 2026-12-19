@@ -247,6 +247,45 @@ class RedisSessionRepositoryTest {
     }
 
     /**
+     * getSubject 每次调用只应读取一次 Redis。
+     *
+     * <p>此前实现先用 {@code hasValidSubject} 做一次 GET + 反序列化，随后又 GET 一次并再次反序列化，
+     * 等于每个请求在 Redis 路径上多付出一次网络往返和一次 JSON 解析。第一次读到的主体已经足够
+     * 判定有效性并直接返回，这里锁定"1 次 GET"的契约。
+     */
+    @Test
+    void getSubjectShouldReadRedisOnlyOnce() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        String json = JsonUtil.writeValueAsString(buildSubject(10001L, "cred-once"));
+        when(valueOperations.get("tiny:security:credentials:cred-once")).thenReturn(json);
+
+        LoginSubject subject = repository.getSubject("cred-once");
+
+        assertNotNull(subject, "应能读到有效会话");
+        assertEquals("cred-once", subject.getCredentials());
+        verify(valueOperations, times(1)).get("tiny:security:credentials:cred-once");
+    }
+
+    /**
+     * getSubject 遇到已过期会话时同样只应读取一次。
+     *
+     * <p>这正是修复前浪费最明显的场景：过期会话被读了两次，却依然返回 null。
+     */
+    @Test
+    void getSubjectShouldReadRedisOnlyOnceWhenExpired() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        LoginSubject expired = buildSubject(10001L, "cred-expired");
+        expired.setLoginExpireTime(System.currentTimeMillis() - 1000L);
+        when(valueOperations.get("tiny:security:credentials:cred-expired"))
+                .thenReturn(JsonUtil.writeValueAsString(expired));
+
+        LoginSubject subject = repository.getSubject("cred-expired");
+
+        assertNull(subject, "已过期会话应视为读不到");
+        verify(valueOperations, times(1)).get("tiny:security:credentials:cred-expired");
+    }
+
+    /**
      * getCredentialsByLoginId：账号无在线会话时返回空列表（不返回 null）。
      */
     @Test

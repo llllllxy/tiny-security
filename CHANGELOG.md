@@ -28,6 +28,15 @@
     在 MySQL utf8mb4 / PG 下算 1 个字符 —— 本校验以 Oracle 的更紧口径为准
     （2000 个 emoji 在 1000 个时拦下），避免"MySQL 存得下、切 Oracle 才炸"。
 
+### ⚡ 性能
+
+- **`RedisSessionRepository.getSubject` 每个请求少一次 Redis 往返与一次 JSON 反序列化**：
+  此前先用 `hasValidSubject` 做 GET + 反序列化，随后又 GET + 反序列化一次，而第一次读到的
+  主体已经足够判定有效性并直接返回。有效会话路径上这是纯浪费（过期会话在第一次判定后
+  就返回 null，不受影响）。现改为一次读取后原地判定 `loginExpireTime`，**行为完全不变**。
+  - 补 `RedisSessionRepositoryTest` 2 例：有效会话与过期会话均只触发 1 次 `GET`；
+    反向验证（改回旧写法）时有效会话用例精确报 `TooManyActualInvocations`。
+
 ---
 
 ## 1.5.2（2026-12-06）
