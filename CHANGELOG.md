@@ -2,8 +2,40 @@
 
 > 分支：`master`（Spring Boot 2.x / JDK 8）｜ 内容与 `springboot3` 分支同步
 > 数据来源：基于 `springboot3` 分支 first-parent 主线，按版本发布提交逐段切分
-> 版本区间：`1.2.0`（2025-05-14）→ `1.5.2`（2026-12-06）
+> 版本区间：`1.2.0`（2025-05-14）→ `1.5.3`（2026-12-20）
 > 更早基线：`1.1.0 全新版本发布`（2024-09-06，springboot3 重生起点）
+
+---
+
+## 1.5.3（2026-12-20）
+
+> 升级路径：1.5.2 → 1.5.3 ｜ 建表脚本与长度校验口径统一（含 1 处行为变更）
+
+### ⚠️ 行为变更
+
+- **三种数据库的 `login_subject` 列统一为 2000 字符口径**：MySQL / PostgreSQL 从
+  `varchar(5000)` 改为 `varchar(2000)`，Oracle 从 `VARCHAR2(4000)`（字节语义，中文约 1300 字）
+  改为 `NVARCHAR2(2000)`（字符语义）。框架侧配套把 `MAX_LOGIN_SUBJECT_BYTES = 4000`
+  改为 `MAX_LOGIN_SUBJECT_CHARS = 2000`，`checkLoginSubjectLength` 由 UTF-8 字节数
+  改为字符数（`String.length()`，与 Oracle AL16UTF16 下 NVARCHAR2 的计数口径天然一致）。
+  - **为什么改**：1.5.2 为迁就 Oracle 的字节上限把校验压到 4000 字节，导致 MySQL/PG
+    明明能存 2000 个中文，却在约 1333 个时被框架误拦。三库列统一为字符口径后，
+    校验口径也统一回来。
+  - **升级影响**：使用 jdbc 存储的存量项目需**重建/迁移列**（Oracle 从 VARCHAR2 换
+    NVARCHAR2 需重建列，不能直接 MODIFY）；single / caffeine / redis 不受影响。
+    原先被 4000 字节口径误拦的内容（如 1400 个汉字）现在可正常登录。
+  - **边界**：emoji 等辅助平面字符在 Java / AL16UTF16 下占 2 个 code unit、
+    在 MySQL utf8mb4 / PG 下算 1 个字符 —— 本校验以 Oracle 的更紧口径为准
+    （2000 个 emoji 在 1000 个时拦下），避免"MySQL 存得下、切 Oracle 才炸"。
+
+### ⚡ 性能
+
+- **`RedisSessionRepository.getSubject` 每个请求少一次 Redis 往返与一次 JSON 反序列化**：
+  此前先用 `hasValidSubject` 做 GET + 反序列化，随后又 GET + 反序列化一次，而第一次读到的
+  主体已经足够判定有效性并直接返回。有效会话路径上这是纯浪费（过期会话在第一次判定后
+  就返回 null，不受影响）。现改为一次读取后原地判定 `loginExpireTime`，**行为完全不变**。
+  - 补 `RedisSessionRepositoryTest` 2 例：有效会话与过期会话均只触发 1 次 `GET`；
+    反向验证（改回旧写法）时有效会话用例精确报 `TooManyActualInvocations`。
 
 ---
 
