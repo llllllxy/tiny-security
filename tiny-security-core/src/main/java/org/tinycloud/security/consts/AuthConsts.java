@@ -43,4 +43,12 @@ public class AuthConsts {
      * 令牌前缀：token 在请求中与登录返回值里都以此前缀开头
      */
     public static final String TOKEN_PREFIX = "Bearer ";
+
+    /**
+     * 请求头：标记本次请求不刷新会话过期时间（仍执行完整的认证与过期校验）。
+     *
+     * <p>适用于前端高频轮询类接口（如未读消息），避免后台定时请求把空闲会话无限续期、
+     * 导致会话超时策略失效。值为 {@code true} 时生效，大小写不敏感。</p>
+     */
+    public static final String HEADER_NO_SESSION_REFRESH = "X-No-Session-Refresh";
 }

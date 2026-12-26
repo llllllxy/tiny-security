@@ -3,6 +3,7 @@ package org.tinycloud.security.authentication;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.tinycloud.security.consts.AuthConsts;
 import org.tinycloud.security.context.LoginSubject;
 import org.tinycloud.security.context.SecurityContext;
 import org.tinycloud.security.exception.UnAuthorizedException;
@@ -60,6 +61,12 @@ public class DefaultAuthenticationManager implements AuthenticationManager {
         // 内核必须自己判定「会话是否已过期」，不能把这件事外包给仓储实现。
         if (expireTime == null || expireTime <= currentTime) {
             throw new UnAuthorizedException();
+        }
+        // 高频轮询等辅助请求可显式声明不续期，避免空闲会话被后台请求无限延长
+        if (Boolean.parseBoolean(request.getHeader(AuthConsts.HEADER_NO_SESSION_REFRESH))) {
+            SecurityContext context = new SecurityContext();
+            context.setLoginSubject(subject);
+            return context;
         }
         // 滑动续期阈值：剩余存活时间不足 TTL 的 20% 时才刷新会话（避免每个请求都触发存储写，造成写放大）
         long millsCritical = (long) (this.timeout * 1000L * 0.2);

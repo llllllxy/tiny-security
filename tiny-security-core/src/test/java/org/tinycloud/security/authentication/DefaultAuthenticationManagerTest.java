@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.tinycloud.security.config.AuthProperties;
+import org.tinycloud.security.consts.AuthConsts;
 import org.tinycloud.security.context.LoginSubject;
 import org.tinycloud.security.context.SecurityContext;
 import org.tinycloud.security.exception.UnAuthorizedException;
@@ -198,6 +199,84 @@ class DefaultAuthenticationManagerTest {
         } finally {
             sessionRepository.destroy();
         }
+    }
+
+    /**
+     * 高频轮询请求带 {@code X-No-Session-Refresh: true} 时，即使剩余 TTL 已低于续期阈值，
+     * 也不应刷新会话（仍正常完成认证），避免后台轮询把空闲会话无限续期。
+     */
+    @Test
+    void shouldNotRefreshWhenNoSessionRefreshHeaderPresent() {
+        long now = System.currentTimeMillis();
+        LoginSubject subject = new LoginSubject();
+        subject.setLoginId("user-1");
+        subject.setCredentials("cred-1");
+        subject.setLoginTime(now);
+        subject.setLoginExpireTime(now + 1_000); // 剩余 1s，远低于 60s*0.2=12s 阈值
+
+        FakeSessionRepository sessionRepository = new FakeSessionRepository();
+        sessionRepository.putSubject(subject);
+        AuthProvider authProvider = new SimpleAuthProvider(sessionRepository);
+        DefaultAuthenticationManager authenticationManager = new DefaultAuthenticationManager(authProvider, sessionRepository, 60);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("token", "cred-1");
+        request.addHeader(AuthConsts.HEADER_NO_SESSION_REFRESH, "true");
+        SecurityContext result = authenticationManager.authenticate(request);
+
+        assertEquals("user-1", result.getLoginSubject().getLoginId());
+        assertFalse(sessionRepository.wasRefreshed(), "声明不续期的请求不得触发存储写");
+        assertEquals(now + 1_000, result.getLoginSubject().getLoginExpireTime(), "过期时间不应被改写");
+    }
+
+    /**
+     * 不续期标记大小写不敏感（前端可能传 True / TRUE）。
+     */
+    @Test
+    void shouldHonorNoSessionRefreshHeaderCaseInsensitively() {
+        long now = System.currentTimeMillis();
+        LoginSubject subject = new LoginSubject();
+        subject.setLoginId("user-1");
+        subject.setCredentials("cred-1");
+        subject.setLoginTime(now);
+        subject.setLoginExpireTime(now + 1_000);
+
+        FakeSessionRepository sessionRepository = new FakeSessionRepository();
+        sessionRepository.putSubject(subject);
+        AuthProvider authProvider = new SimpleAuthProvider(sessionRepository);
+        DefaultAuthenticationManager authenticationManager = new DefaultAuthenticationManager(authProvider, sessionRepository, 60);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("token", "cred-1");
+        request.addHeader(AuthConsts.HEADER_NO_SESSION_REFRESH, "TRUE");
+        authenticationManager.authenticate(request);
+
+        assertFalse(sessionRepository.wasRefreshed());
+    }
+
+    /**
+     * 不续期标记只跳过刷新，不能跳过过期校验：已过期的会话带该标记依然必须被拒绝。
+     */
+    @Test
+    void shouldRejectExpiredSubjectEvenWithNoSessionRefreshHeader() {
+        long now = System.currentTimeMillis();
+        LoginSubject subject = new LoginSubject();
+        subject.setLoginId("user-1");
+        subject.setCredentials("cred-1");
+        subject.setLoginTime(now - 120_000);
+        subject.setLoginExpireTime(now - 60_000);
+
+        FakeSessionRepository sessionRepository = new FakeSessionRepository();
+        sessionRepository.putSubject(subject);
+        AuthProvider authProvider = new SimpleAuthProvider(sessionRepository);
+        DefaultAuthenticationManager authenticationManager = new DefaultAuthenticationManager(authProvider, sessionRepository, 60);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("token", "cred-1");
+        request.addHeader(AuthConsts.HEADER_NO_SESSION_REFRESH, "true");
+
+        assertThrows(UnAuthorizedException.class, () -> authenticationManager.authenticate(request));
+        assertFalse(sessionRepository.wasRefreshed());
     }
 
     static class SimpleAuthProvider extends AuthProvider {
